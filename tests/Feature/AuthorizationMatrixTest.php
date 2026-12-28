@@ -1,8 +1,10 @@
 <?php
 
 use App\Actions\Database\StopDatabase;
+use App\Enums\AccessScope;
 use App\Livewire\Help;
 use App\Livewire\Project\Database\Heading as DatabaseHeading;
+use App\Livewire\Project\Members as ProjectMembers;
 use App\Livewire\Server\Sentinel as ServerSentinel;
 use App\Livewire\Upgrade;
 use App\Models\Application;
@@ -27,7 +29,9 @@ use App\Models\SharedEnvironmentVariable;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
+use App\Models\TeamInvitation;
 use App\Models\User;
+use App\Services\Access\Grant;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -98,7 +102,7 @@ it('gives the expected result', function (int $index, string $actorName, string 
     $actor = authzMatrixActor($actorName, $world);
 
     [$verb, $target] = explode(' ', $operation['operation'], 2);
-    $body = authzMatrixBody($operation['body'] ?? [], $actor);
+    $body = authzMatrixBody($operation['body'] ?? [], $actor, $world);
     $actual = match (true) {
         $verb === 'ui' => authzMatrixRunUiAction($target, $actor, $world),
         str_starts_with($target, '/api/') => authzMatrixResult(authzMatrixSendApi($verb, authzMatrixPath($target, $world), $body, $actor), $operation, 'api'),
@@ -155,6 +159,19 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
             return $destination;
         case 'project':
             return Project::factory()->create(['team_id' => $world["team:{$record['team']}"]->id, 'uuid' => $record['uuid'], 'name' => $name]);
+        case 'invitation':
+            $project = $world[$record['project']];
+
+            return TeamInvitation::create([
+                'team_id' => $project->team_id,
+                'project_id' => $project->id,
+                'uuid' => $record['uuid'],
+                'email' => $record['email'],
+                'role' => 'member',
+                'link' => 'https://coolify.example.com/invitations/'.$record['uuid'],
+                'via' => 'link',
+                'access' => [['scope' => 'project', 'uuid' => $project->uuid, 'levels' => ['write', 'deploy']]],
+            ]);
         case 'environment':
             $environment = Environment::query()->firstOrNew(['project_id' => $world[$record['project']]->id, 'name' => $name]);
             $environment->uuid = $record['uuid'];
@@ -330,17 +347,23 @@ function authzMatrixPath(string $path, array $world): string
 }
 
 /**
- * Replaces `{session_team}` in the body with the id of the session team of the actor.
+ * Replaces `{session_team}`, `{invitation_id}`, and `{member_id}` in the body: the session team of the
+ * actor, the project invitation of the fixture, and the acting user.
  *
  * @param  array<string, mixed>  $body
  * @param  array{user: ?User, team: ?Team, token: ?string}  $actor
+ * @param  array<string, mixed>  $world
  * @return array<string, mixed>
  */
-function authzMatrixBody(array $body, array $actor): array
+function authzMatrixBody(array $body, array $actor, array $world): array
 {
-    array_walk_recursive($body, function (mixed &$value) use ($actor): void {
+    array_walk_recursive($body, function (mixed &$value) use ($actor, $world): void {
         if ($value === '{session_team}') {
             $value = $actor['team']?->id;
+        } elseif ($value === '{invitation_id}') {
+            $value = $world['project_invitation']?->id;
+        } elseif ($value === '{member_id}') {
+            $value = $actor['user']?->id;
         }
     });
 
@@ -448,6 +471,11 @@ function authzMatrixResult(TestResponse $response, array $operation, string $kin
         $kind === 'api' && $status === 401, $kind === 'page' && $redirectPath === '/login' => 'login',
         $status === 403, $kind === 'page' && $redirectPath === '/' => '403',
         $status === 404 => '404',
+        // Rows flagged `toast_refusal` mark their JSON endpoints, which report a refusal as a 200 with an
+        // error toast; without the flag an error toast is a business error of an allowed action.
+        $status === 200 && $kind === 'page' && ($operation['toast_refusal'] ?? false)
+            && str_starts_with((string) $response->headers->get('Content-Type'), 'application/json')
+            && $response->json('toast.type') === 'error' => '403',
         $status === (int) ($operation['allow'] ?? 200) => 'allow',
         default => "unexpected {$status}: ".mb_substr((string) $response->getContent(), 0, 300),
     };
@@ -479,6 +507,45 @@ function authzMatrixRunUiAction(string $key, array $actor, array $world): string
                 Livewire::test(ServerSentinel::class, ['server' => $world['server']->fresh()])->call('toggleBuildServerSentinel');
             },
             fn (): bool => (bool) $world['server']->settings()->value('is_build_server_sentinel_enabled'),
+        ],
+        'project.members.invite' => [
+            fn () => Livewire::test(ProjectMembers::class, ['project_uuid' => $world['project']->uuid])
+                ->set('email', 'matrix-invitee@example.com')
+                ->call('inviteViaLink'),
+            fn (): bool => TeamInvitation::whereEmail('matrix-invitee@example.com')->exists(),
+        ],
+        'project.members.revoke' => [
+            function () use ($world): void {
+                TeamInvitation::create([
+                    'team_id' => $world['project']->team_id,
+                    'project_id' => $world['project']->id,
+                    'uuid' => 'mxinvitation000000000001',
+                    'email' => 'matrix-invitee@example.com',
+                    'role' => 'member',
+                    'link' => 'https://coolify.example.com/invitations/mxinvitation000000000001',
+                    'via' => 'link',
+                    'access' => [['scope' => 'project', 'uuid' => $world['project']->uuid, 'levels' => ['write', 'deploy']]],
+                ]);
+
+                Livewire::test(ProjectMembers::class, ['project_uuid' => $world['project']->uuid])
+                    ->call('revokeInvitation', TeamInvitation::whereEmail('matrix-invitee@example.com')->value('id'));
+            },
+            fn (): bool => TeamInvitation::whereEmail('matrix-invitee@example.com')->doesntExist(),
+        ],
+        'project.members.remove-member' => [
+            function () use ($world): void {
+                $member = User::factory()->create(['email' => 'matrix-removable@example.com']);
+                $world['project']->team->members()->attach($member->id, [
+                    'role' => 'member',
+                    'access' => json_encode([['scope' => 'project', 'uuid' => $world['project']->uuid, 'levels' => ['write']]]),
+                ]);
+
+                Livewire::test(ProjectMembers::class, ['project_uuid' => $world['project']->uuid])
+                    ->call('removeMember', $member->id);
+            },
+            fn (): bool => ! collect(Grant::listFrom(
+                $world['project']->team->members()->whereEmail('matrix-removable@example.com')->first()?->pivot->access ?? [],
+            ))->contains(fn (Grant $grant): bool => $grant->scope === AccessScope::Project && $grant->uuid === $world['project']->uuid),
         ],
         'database.stop' => [
             fn () => Livewire::test(DatabaseHeading::class, ['database' => $world['database']])->call('stop'),

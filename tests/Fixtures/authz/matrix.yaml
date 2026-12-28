@@ -39,6 +39,7 @@ fixture:
     additional_server: {type: server, team: main, uuid: mxserver00000000000000002}
     additional_destination: {type: destination, server: additional_server, uuid: mxdestination000000000002}
     project: {type: project, team: main, uuid: mxproject0000000000000001}
+    project_invitation: {type: invitation, project: project, uuid: mxinvitation0000000000000001, email: matrix-invitee@matrix.invalid}
     production: {type: environment, project: project, uuid: mxenvironment000000000001}
     staging: {type: environment, project: project, uuid: mxenvironment000000000002}
     application:
@@ -268,6 +269,28 @@ operations:
       token_write: 403
       token_delete: allow
       token_scoped_staging: 404
+  # Project members: the read ability, and the project must be visible. A grant on any environment
+  # or resource opens the project, so the scoped grants pass; only the ability gate refuses the
+  # deploy, write, and delete tokens and the read:sensitive token.
+  - operation: GET /api/v1/projects/{project}/members
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: allow
+      grant_staging_root: allow
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: allow
   - operation: POST /api/v1/servers/{server}/envs
     allow: 201
     body: {"key": "MATRIX_NEW", "value": "new"}
@@ -1823,3 +1846,59 @@ operations:
       grant_env_root: allow
       grant_env_deploy: allow
       grant_env_delete: 403
+  # The project member actions get their record from the project edit page, which hosts the members
+  # tab; its page row covers other teams and guests. Only team admins and owners manage members.
+  - operation: ui project.members.invite
+    effect: the invitation is created
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_project_write: 403
+  - operation: ui project.members.revoke
+    effect: the invitation is revoked
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_project_write: 403
+  - operation: ui project.members.remove-member
+    effect: the member loses the grant on the project
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_project_write: 403
+  # The same three actions over the Svelte endpoints (ProjectEditController). A refusal comes back as a
+  # 200 with an error toast, which the runner reads as a 403; the project of another team is a 404.
+  # The invitation of the revoke row and the member of the remove row come from the fixture and the actor.
+  - operation: POST /project/{project}/members/invite
+    toast_refusal: true
+    body: {"email": "matrix-svelte-invitee@matrix.invalid", "preset": "developer", "access": []}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_project_write: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/members/invitations/revoke
+    toast_refusal: true
+    body: {"invitationId": "{invitation_id}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_project_write: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/members/remove
+    toast_refusal: true
+    body: {"memberId": "{member_id}"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_project_write: 403
+      other_team: 404
+      guest: login
