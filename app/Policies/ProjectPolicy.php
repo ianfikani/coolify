@@ -53,6 +53,20 @@ class ProjectPolicy
     }
 
     /**
+     * Determine whether the user can manage the members of the project, as on the team members page.
+     * Only the team admins and owners invite to a single project, so a project-scoped member with
+     * write access cannot invite or remove others and widen their own grant.
+     */
+    public function manageMembers(User $user, Project $project): bool
+    {
+        if (! $user->teams->contains('id', $project->team_id)) {
+            return false;
+        }
+
+        return $user->isAdminOfTeam($project->team_id);
+    }
+
+    /**
      * Determine whether the user can delete the model.
      */
     public function delete(User $user, Project $project): bool

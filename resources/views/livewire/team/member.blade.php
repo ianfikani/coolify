@@ -23,6 +23,22 @@
                     You
                 </span>
             @endif
+            @php
+                $memberAccess = data_get($member, 'pivot.access');
+                $isProjectScoped = auth()->user()?->can('manageMembers', currentTeam())
+                    && data_get($member, 'pivot.role') === 'member'
+                    && $memberAccess !== null
+                    && ! collect(App\Services\Access\Grant::listFrom($memberAccess))->contains(
+                        fn (App\Services\Access\Grant $grant) => $grant->scope === App\Enums\AccessScope::Team,
+                    );
+            @endphp
+            @if ($isProjectScoped)
+                <span
+                    class="rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 dark:bg-white/[0.06] dark:text-fg-dim"
+                    title="This member has a grant on some projects only, not on the whole team.">
+                    Project only
+                </span>
+            @endif
         </div>
     </div>
     <div class="min-w-0">
