@@ -5,6 +5,7 @@ namespace App\Actions\Application;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Models\Application;
 use App\Models\User;
+use App\Services\Access\ProjectScopeGuard;
 use App\Traits\AuditsApplicationSettings;
 use Exception;
 use Illuminate\Support\Facades\Gate;
@@ -29,7 +30,7 @@ class FillApplicationGeneralSettings
      */
     public function handle(Application $application, array $data, User $user): void
     {
-        $this->validateChangedDockerComposeRaw($application, $data['dockerComposeRaw'] ?? null);
+        $this->validateChangedDockerComposeRaw($application, $data['dockerComposeRaw'] ?? null, $user);
         if ($data['httpBasicAuthHashAlgorithm'] === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $application->destination->server->caddySupportsArgon2idBasicAuth()) {
             throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
         }
@@ -106,11 +107,12 @@ class FillApplicationGeneralSettings
 
     /**
      * The Compose field is read-only in the UI, but a request can still change it. A changed value must pass the same
-     * injection checks as a Compose file from the repository before the model gets it.
+     * injection checks as a Compose file from the repository before the model gets it, and a member with access to a
+     * single project must not bind-mount a host path outside the Coolify directories through it.
      *
      * @throws Exception If the changed Compose content is not safe to use (the message is HTML-escaped)
      */
-    private function validateChangedDockerComposeRaw(Application $application, ?string $dockerComposeRaw): void
+    private function validateChangedDockerComposeRaw(Application $application, ?string $dockerComposeRaw, User $user): void
     {
         if (blank($dockerComposeRaw) || $dockerComposeRaw === $application->docker_compose_raw) {
             return;
@@ -121,6 +123,8 @@ class FillApplicationGeneralSettings
         } catch (Exception $e) {
             throw new Exception(e($e->getMessage()), 0, $e);
         }
+
+        app(ProjectScopeGuard::class)->assertComposeAllowed($dockerComposeRaw, ProjectScopeGuard::teamOfResource($application), $user);
     }
 
     /**

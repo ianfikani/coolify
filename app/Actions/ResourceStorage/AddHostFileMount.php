@@ -3,6 +3,7 @@
 namespace App\Actions\ResourceStorage;
 
 use App\Models\LocalFileVolume;
+use App\Services\Access\ProjectScopeGuard;
 use App\Traits\AuditsStorageChanges;
 use Illuminate\Database\Eloquent\Model;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -30,6 +31,7 @@ class AddHostFileMount
     public function handle(Model $resource, string $source, string $destination): LocalFileVolume
     {
         $source = validateHostFileMountPath($source, 'host file source path');
+        app(ProjectScopeGuard::class)->assertHostPathAllowed($source, ProjectScopeGuard::teamOfResource($resource), auth()->user(), 'host file source path');
         $destination = validateFileMountPath($destination, 'host file destination path');
 
         $hostFileVolume = LocalFileVolume::create([

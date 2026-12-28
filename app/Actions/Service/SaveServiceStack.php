@@ -3,6 +3,7 @@
 namespace App\Actions\Service;
 
 use App\Models\Service;
+use App\Services\Access\ProjectScopeGuard;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -25,6 +26,9 @@ class SaveServiceStack
 
         // Validate for command injection BEFORE any database operations
         validateDockerComposeForInjection($service->docker_compose_raw);
+
+        // A member with access to a single project must not bind-mount a host path outside the Coolify directories.
+        app(ProjectScopeGuard::class)->assertComposeAllowed($service->docker_compose_raw, ProjectScopeGuard::teamOfResource($service));
 
         // Use transaction to ensure atomicity - if parse or the Compose check fails, save is rolled back
         DB::transaction(function () use ($service, $isComposeChanged, $canManageEnvironment, $submittedFields) {

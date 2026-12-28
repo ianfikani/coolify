@@ -7,6 +7,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\Service;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
+use App\Services\Access\ProjectScopeGuard;
 use App\Services\Dns\ResourceDnsRecords;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -37,6 +38,9 @@ class CreateComposeService
 
     public function handle(string $dockerComposeRaw, string $envFile, Environment $environment, StandaloneDocker|SwarmDocker $destination): Service
     {
+        // A member with access to a single project must not bind-mount a host path outside the Coolify directories.
+        app(ProjectScopeGuard::class)->assertComposeAllowed($dockerComposeRaw, $environment->project->team_id);
+
         return DB::transaction(function () use ($dockerComposeRaw, $envFile, $environment, $destination) {
             $service = new Service([
                 'docker_compose_raw' => $dockerComposeRaw,

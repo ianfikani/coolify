@@ -3,6 +3,7 @@
 namespace App\Actions\ResourceStorage;
 
 use App\Models\LocalFileVolume;
+use App\Services\Access\ProjectScopeGuard;
 use App\Support\ResourceStorageMounts;
 use App\Traits\AuditsStorageChanges;
 use Illuminate\Database\Eloquent\Model;
@@ -32,6 +33,7 @@ class AddDirectoryMount
     {
         $hostPath = ResourceStorageMounts::hostPath($resource);
         $source = LocalFileVolume::resolveHostPath($hostPath, $source, 'storage source path');
+        app(ProjectScopeGuard::class)->assertHostPathAllowed($source, ProjectScopeGuard::teamOfResource($resource), auth()->user(), 'storage source path');
         $destination = validateFileMountPath($destination, 'storage destination path');
         LocalFileVolume::assertHostPathOnServer($hostPath, $source, ResourceStorageMounts::server($resource), isDirectory: true);
 

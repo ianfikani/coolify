@@ -3,6 +3,7 @@
 namespace App\Actions\ResourceStorage;
 
 use App\Models\LocalFileVolume;
+use App\Services\Access\ProjectScopeGuard;
 use App\Support\ResourceStorageMounts;
 use App\Traits\AuditsStorageChanges;
 use Illuminate\Database\Eloquent\Model;
@@ -36,6 +37,7 @@ class AddFileMount
 
         if (filled($source)) {
             $fsPath = LocalFileVolume::resolveHostPath($hostPath, $source, 'file storage source path');
+            app(ProjectScopeGuard::class)->assertHostPathAllowed($fsPath, ProjectScopeGuard::teamOfResource($resource), auth()->user(), 'file storage source path');
             LocalFileVolume::assertHostPathOnServer($hostPath, $fsPath, ResourceStorageMounts::server($resource), isDirectory: false);
         } else {
             $fsPath = confineFileMountPath($hostPath, $path, 'file storage path');
