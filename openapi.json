@@ -18167,6 +18167,53 @@
                 ]
             }
         },
+        "\/projects\/{uuid}\/members": {
+            "get": {
+                "tags": [
+                    "Projects"
+                ],
+                "summary": "Project Members",
+                "description": "List the members that have a grant on a project, with the levels of that grant.",
+                "operationId": "get-project-members",
+                "parameters": [
+                    {
+                        "name": "uuid",
+                        "in": "path",
+                        "description": "Project UUID",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "List of project members.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "404": {
+                        "$ref": "#\/components\/responses\/404"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
         "\/projects\/{uuid}\/{environment_name_or_uuid}": {
             "get": {
                 "tags": [

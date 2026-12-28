@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\AccessLevel;
+use App\Enums\AccessScope;
 use App\Http\Controllers\Controller;
 use App\Models\Project;
+use App\Models\User;
+use App\Services\Access\Grant;
 use App\Support\ValidationPatterns;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 use OpenApi\Attributes as OA;
 
@@ -105,6 +110,105 @@ class ProjectController extends Controller
         return response()->json(
             serializeApiResponse($project),
         );
+    }
+
+    /**
+     * The levels of the grant of this project on a member, or null when the member has none.
+     *
+     * @return list<string>|null
+     */
+    private function projectAccessLevels(User $member, Project $project): ?array
+    {
+        foreach (Grant::listFrom($member->pivot->access) as $grant) {
+            if ($grant->scope === AccessScope::Project && $grant->uuid === $project->uuid) {
+                return array_map(fn (AccessLevel $level) => $level->value, $grant->levels);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The members with a grant on the project. Only explicit project grants count; a member of the
+     * whole team is listed by the team members endpoint. Team admins and owners also get the
+     * account security state, as on the team members endpoint.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function serializeProjectMembers(Project $project): array
+    {
+        $team = $project->team;
+        $visible = ['id', 'name', 'email', 'email_verified_at', 'created_at', 'updated_at', 'marketing_emails'];
+        if (auth()->user()->can('manageMembers', $team)) {
+            array_push($visible, 'two_factor_confirmed_at', 'force_password_reset');
+        }
+
+        $members = [];
+        foreach ($team->members as $member) {
+            $levels = $this->projectAccessLevels($member, $project);
+            if ($levels === null) {
+                continue;
+            }
+
+            $serialized = serializeApiResponse($member->setVisible($visible));
+            $members[] = [
+                ...($serialized instanceof Collection ? $serialized->all() : (array) $serialized),
+                'role' => data_get($member, 'pivot.role'),
+                'project_access' => $levels,
+            ];
+        }
+
+        return $members;
+    }
+
+    #[OA\Get(
+        summary: 'Project Members',
+        description: 'List the members that have a grant on a project, with the levels of that grant.',
+        path: '/projects/{uuid}/members',
+        operationId: 'get-project-members',
+        security: [
+            ['bearerAuth' => []],
+        ],
+        tags: ['Projects'],
+        parameters: [
+            new OA\Parameter(name: 'uuid', in: 'path', required: true, description: 'Project UUID', schema: new OA\Schema(type: 'string')),
+        ],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'List of project members.',
+                content: [
+                    new OA\MediaType(
+                        mediaType: 'application/json',
+                        schema: new OA\Schema(
+                            type: 'array',
+                            items: new OA\Items(type: 'object')
+                        )
+                    ),
+                ]),
+            new OA\Response(
+                response: 401,
+                ref: '#/components/responses/401',
+            ),
+            new OA\Response(
+                response: 404,
+                ref: '#/components/responses/404',
+            ),
+        ]
+    )]
+    public function members(Request $request)
+    {
+        $teamId = getTeamIdFromToken();
+        if (is_null($teamId)) {
+            return invalidTokenResponse();
+        }
+        $project = Project::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
+        if (! $project) {
+            return response()->json(['message' => 'Project not found.'], 404);
+        }
+        $this->authorize('view', $project);
+
+        return response()->json($this->serializeProjectMembers($project));
     }
 
     #[OA\Get(
