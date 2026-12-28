@@ -300,6 +300,8 @@ class Controller extends BaseController
             abort(400, 'Invitation expired.');
         }
 
+        $this->ensureInvitationProjectExists($invitation);
+
         $alreadyMember = $user->teams()->where('team_id', $invitation->team->id)->exists();
 
         return $this->invitationPage(
@@ -363,6 +365,8 @@ class Controller extends BaseController
             abort(400, 'Invitation expired.');
         }
 
+        $this->ensureInvitationProjectExists($invitation);
+
         if ($user->teams()->where('team_id', $invitation->team->id)->exists()) {
             $invitation->delete();
             $this->auditInvitationAccepted($user, $invitation, alreadyMember: true);
@@ -376,6 +380,22 @@ class Controller extends BaseController
         refreshSession($invitation->team);
 
         return redirect()->route('team.index');
+    }
+
+    /**
+     * A project invitation is only valid while its project exists. The foreign key deletes the
+     * invitation with the project, so this is a defense in depth for invitations that outlive the
+     * project row some other way.
+     */
+    private function ensureInvitationProjectExists(TeamInvitation $invitation): void
+    {
+        if ($invitation->project_id === null) {
+            return;
+        }
+
+        if (! $invitation->team->projects()->whereKey($invitation->project_id)->exists()) {
+            abort(400, 'The project of this invitation no longer exists.');
+        }
     }
 
     private function auditInvitationAccepted(User $user, TeamInvitation $invitation, bool $alreadyMember): void

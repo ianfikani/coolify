@@ -20,8 +20,16 @@
                         @foreach ($sortedInvitations as $invite)
                             <div wire:key="team-invitation-{{ $invite->id }}"
                                 class="data-table-row grid-cols-[minmax(13rem,1fr)_7rem_10rem_4rem_4.5rem] border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
-                                <div class="truncate text-[12px] font-medium text-black dark:text-fg">
-                                    {{ $invite->email }}
+                                <div class="min-w-0">
+                                    <div class="truncate text-[12px] font-medium text-black dark:text-fg">
+                                        {{ $invite->email }}
+                                    </div>
+                                    @if ($invite->project_id !== null && $invite->project !== null)
+                                        <div class="truncate text-[11px] text-neutral-400 dark:text-fg-faint"
+                                            title="Project invitation">
+                                            Project: {{ $invite->project->name }}
+                                        </div>
+                                    @endif
                                 </div>
                                 <div class="text-[12px] capitalize text-neutral-500 dark:text-fg-dim">
                                     {{ $invite->via }}

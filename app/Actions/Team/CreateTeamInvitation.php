@@ -4,6 +4,7 @@ namespace App\Actions\Team;
 
 use App\Enums\AccessScope;
 use App\Enums\Role;
+use App\Models\Project;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
@@ -17,9 +18,10 @@ use Illuminate\Validation\Rule;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
- * Generate link / Send email of "Invite a member" on Team > Members. The Livewire form (Livewire\Team\InviteLink)
- * and its Svelte version (Web\Team\TeamMemberController) authorize `manageInvitations` on the team and validate
- * rules() first.
+ * Generate link / Send email of "Invite a member" on Team > Members, and of "Invite a member" on the Members page
+ * of one project (`$project`). The Livewire forms (Livewire\Team\InviteLink and Livewire\Project\Members) and their
+ * Svelte version (Web\Team\TeamMemberController) authorize `manageInvitations` on the team, respectively
+ * `manageMembers` on the project, and validate rules() first.
  */
 class CreateTeamInvitation
 {
@@ -39,11 +41,13 @@ class CreateTeamInvitation
     /**
      * @param  string  $email  lowercase
      * @param  list<array{scope: string, uuid: string|null, levels: list<string>}>  $grants  the access of an invited member
+     * @param  Project|null  $project  the single project of a project invitation; a member of the team with grants
+     *                                 on this project only
      * @return string|null an error for the toast when the email is a member or has a pending invitation, else null
      *
      * @throws \Throwable for the other errors; the page shows the message as an error toast
      */
-    public function handle(Team $team, User $actor, string $email, string $role, array $grants, bool $sendEmail): ?string
+    public function handle(Team $team, User $actor, string $email, string $role, array $grants, bool $sendEmail, ?Project $project = null): ?string
     {
         // Prevent privilege escalation: users cannot invite someone with higher privileges
         $userRole = Role::tryFrom((string) $actor->roleInTeam($team->id));
@@ -54,14 +58,27 @@ class CreateTeamInvitation
             throw new \Exception('Admins cannot invite owners.');
         }
 
+        // A project invitation joins the user to the team as a member of this project only.
+        if (! is_null($project)) {
+            if ($project->team_id !== $team->id) {
+                throw new \Exception('The project does not belong to the team.');
+            }
+            if ($role !== 'member') {
+                throw new \Exception('A project invitation can only invite a member.');
+            }
+        }
+
         $access = null;
         if ($role === 'member') {
             $grants = Grant::listFrom($grants);
-            $validTargets = MemberAccess::validTargets($team->id);
+            // A project invitation only accepts grants of that project; a team invitation accepts every target of the team.
+            $validTargets = is_null($project)
+                ? MemberAccess::validTargets($team->id)
+                : ['project:'.$project->uuid];
             foreach ($grants as $grant) {
                 $target = $grant->scope === AccessScope::Team ? 'team' : "{$grant->scope->value}:{$grant->uuid}";
                 if ($grant->levels === [] || ! in_array($target, $validTargets, true)) {
-                    throw new \Exception('Choose valid member access.');
+                    throw new \Exception(is_null($project) ? 'Choose valid member access.' : 'Choose valid project access.');
                 }
             }
             $access = Grant::listToArray($grants);
@@ -112,7 +129,7 @@ class CreateTeamInvitation
             'role' => $role,
             'link' => $link,
             'via' => $sendEmail ? 'email' : 'link',
-        ], ['access' => $access]);
+        ], ['access' => $access, 'project_id' => $project?->id]);
         auditLog('ui.team_invitation.created', [
             'team_id' => $team->id,
             'invitation_uuid' => $invitation->uuid,
@@ -120,12 +137,14 @@ class CreateTeamInvitation
             'role' => $invitation->role,
             'via' => $invitation->via,
             'access' => $invitation->access,
+            'project_uuid' => $project?->uuid,
         ]);
         if ($sendEmail) {
             $mail = new MailMessage;
             $mail->view('emails.invitation-link', [
                 'team' => $team->name,
                 'invitation_link' => $link,
+                'project' => $project?->name,
             ]);
             $mail->subject('You have been invited to '.$team->name.' on '.config('app.name').'.');
             send_user_an_email($mail, $email);

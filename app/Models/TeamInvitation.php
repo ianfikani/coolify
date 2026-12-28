@@ -8,6 +8,7 @@ class TeamInvitation extends Model
 {
     protected $fillable = [
         'team_id',
+        'project_id',
         'uuid',
         'email',
         'role',
@@ -45,6 +46,23 @@ class TeamInvitation extends Model
     public function team()
     {
         return $this->belongsTo(Team::class);
+    }
+
+    /**
+     * The project of a project-scoped invitation, or null for a team invitation.
+     */
+    public function project()
+    {
+        return $this->belongsTo(Project::class);
+    }
+
+    /**
+     * True when the invitation joins the user to one project only. The grants in `access` carry the
+     * project scope; this column only marks and lists the invitation.
+     */
+    public function isProjectScoped(): bool
+    {
+        return $this->project_id !== null;
     }
 
     public static function ownedByCurrentTeam()

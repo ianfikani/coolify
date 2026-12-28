@@ -1,5 +1,9 @@
 <x-emails.layout>
+@if (filled($project ?? null))
+You have been invited to the "{{ $project }}" project on "{{ \App\Notifications\ImageScan\NotificationText::mailMarkdown($team) }}" on "{{ config('app.name') }}".
+@else
 You have been invited to "{{ \App\Notifications\ImageScan\NotificationText::mailMarkdown($team) }}" on "{{ config('app.name') }}".
+@endif
 
 Please [click here]({{ $invitation_link }}) to accept the invitation.
 

@@ -93,6 +93,6 @@ class Invitations extends Component
     {
         $this->authorize('manageInvitations', $this->team());
 
-        $this->invitations = TeamInvitation::where('team_id', $this->teamId)->get();
+        $this->invitations = TeamInvitation::where('team_id', $this->teamId)->with('project')->get();
     }
 }
