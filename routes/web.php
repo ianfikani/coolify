@@ -760,6 +760,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/canvas/environments', [WebCanvasController::class, 'storeEnvironment'])->name('project.canvas.environment.store');
         Route::ui('/edit', ProjectEdit::class, [ProjectEditController::class, 'show'])->name('project.edit')->middleware('can.update.resource');
         Route::post('/edit', [ProjectEditController::class, 'update'])->name('project.edit.update');
+        Route::post('/members/invite', [ProjectEditController::class, 'inviteMembers'])->name('project.members.invite');
+        Route::post('/members/invitation-access', [ProjectEditController::class, 'invitationAccess'])->name('project.members.invitation-access');
+        Route::post('/members/invitations/revoke', [ProjectEditController::class, 'revokeInvitation'])->name('project.members.invitation.revoke');
+        Route::post('/members/remove', [ProjectEditController::class, 'removeMember'])->name('project.members.remove');
         Route::delete('/', [ProjectEditController::class, 'destroy'])->name('project.destroy');
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}')->group(function () {
